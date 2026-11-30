@@ -67,6 +67,7 @@ function umSendWl() :: object:
 	{_t}.add(PTServer.PLAYER_INFO_REMOVE)
 	{_t}.add(PTServer.SPAWN_ENTITY)
 	{_t}.add(PTServer.CHAT)
+	{_t}.add(PTServer.SCOREBOARD_TEAM)
 	set {_o} to new HashSet()
 	{_o}.add(ListenerOptions.SKIP_PLUGIN_VERIFIER)
 	set {_b} to ListeningWhitelist.newBuilder()
@@ -107,8 +108,22 @@ function umSendMod(e: object):
 		umInfo({_e}, {_v})
 	else if {_t}.equals(PTServer.PLAYER_INFO_REMOVE) is true:
 		umRemove({_e}, {_v})
+	else if {_t}.equals(PTServer.SCOREBOARD_TEAM) is true:
+		umTeamLog({_e})
 	else:
 		umUuidFirst({_e}, {_v})
+
+# 진단 전용(/uuidmask teamlog on): 시청자에게 가는 스코어보드 팀 패킷(팀 이름/동작/항목)을 콘솔에 남긴다. 패킷은 바꾸지 않는다. 발광 색이 안 먹을 때 클라이언트가 실제로 어떤 이름을 팀에 넣었는지 보려는 용도.
+function umTeamLog(e: object):
+	if {-umteamlog} is not true:
+		stop
+	set {_h} to {_e}.getPacket().getHandle()
+	set {_who} to {_e}.getPlayer().getName()
+	set {_tn} to {_h}.getName()
+	set {_ta} to {_h}.getTeamAction()
+	set {_pa} to {_h}.getPlayerAction()
+	set {_pl} to {_h}.getPlayers()
+	log "[umlog] 받는 사람=%{_who}% 팀=%{_tn}% 팀동작=%{_ta}% 항목동작=%{_pa}% 항목=%{_pl}%"
 
 # 받는 패킷: 관전 메뉴 텔레포트. 클라이언트가 가짜 UUID 로 보내면 진짜 UUID 로 되돌려요.
 function umOnRecv(px: object, e: object):
@@ -182,6 +197,8 @@ function umMakeInfo(d: object, f: object) :: object:
 	if {_fnm} is set:
 		set {_nm} to {_fnm}
 	set {-umcnt::lastname} to {_nm}
+	if {-umteamlog} is true:
+		log "[umlog] 탭 항목 가짜 이름=%{_nm}% 가짜 UUID=%{_f}% 진짜 프로필 이름=%{_x}%"
 	set {_np} to new WrappedGameProfile({_f}, {_nm})
 	if umStripProps({_real}) is false:
 		if {_op} is set:
@@ -274,7 +291,7 @@ on unload:
 
 command /uuidmask [<text>] [<text>]:
 	description: UUID 가림 상태 확인/정지 (ProtocolLib 필요)
-	usage: /uuidmask <status|kill|revive>
+	usage: /uuidmask <status|kill|revive|teamlog on/off|diag [이름]>
 	permission: minecraft.command.op
 	permission message: &c권한이 없습니다.
 	trigger:
@@ -311,6 +328,40 @@ command /uuidmask [<text>] [<text>]:
 			set {_ln} to {-umcnt::lastname} ? "(없음)"
 			send "&7마지막으로 다른 사람에게 보낸 가짜 항목의 이름: &f%{_ln}%"
 			send "&7(본인 화면의 본인 UUID 는 원래 안 바뀌어요. 다른 계정에게 가는 패킷에서만 바뀌어요)"
+			stop
+		if arg-1 is "teamlog":
+			if arg-2 is "on":
+				set {-umteamlog} to true
+				send "&a팀 패킷 기록을 켰어요(콘솔에 [umlog] 로 남아요). 끄려면 /uuidmask teamlog off"
+			else:
+				delete {-umteamlog}
+				send "&7팀 패킷 기록을 껐어요."
+			stop
+		if arg-1 is "diag":
+			set {_tp} to player
+			if arg-2 is set:
+				set {_tp} to Bukkit.getPlayerExact(arg-2)
+			if {_tp} is not set:
+				send "&c그 이름의 접속자가 없어요."
+				stop
+			set {_sb} to Bukkit.getScoreboardManager().getMainScoreboard()
+			set {_nm2} to {_tp}.getName()
+			set {_fu} to {-umr2f}.get({_tp}.getUniqueId())
+			send "&7이름: &f%{_nm2}% &7/ 가짜 UUID: &f%{_fu}%"
+			set {_t1} to {_sb}.getEntryTeam({_nm2})
+			if {_t1} is set:
+				set {_c1} to {_t1}.getColor()
+				send "&7이름 항목의 팀: &f%{_t1}.getName()% &7색: &f%{_c1}%"
+			else:
+				send "&7이름 항목의 팀: &f없음"
+			if {_fu} is set:
+				set {_t2} to {_sb}.getEntryTeam("%{_fu}%")
+				if {_t2} is set:
+					send "&7가짜 UUID 항목의 팀: &f%{_t2}.getName()%"
+				else:
+					send "&7가짜 UUID 항목의 팀: &f없음"
+			set {_gl} to {_tp}.isGlowing()
+			send "&7발광 중: &f%{_gl}%"
 			stop
 		if arg-1 is "kill":
 			set {-umoff} to true
