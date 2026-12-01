@@ -14,6 +14,7 @@ import:
 	org.bukkit.Particle$DustOptions
 	org.bukkit.entity.EntityType
 	org.bukkit.event.player.PlayerInputEvent
+	org.bukkit.event.player.PlayerMoveEvent
 	net.minecraft.network.protocol.game.ClientboundSetCameraPacket
 
 # 커서 위치(몸 기준 평면 위의 점)
@@ -187,7 +188,10 @@ function ct2Off(p: player):
 	if {_m} is set:
 		{_m}.remove()
 	{_p}.setFlying(false)
-	{_p}.setAllowFlight({-ct2::%{_k}%::af} is true)
+	set {_af} to false
+	if {-ct2::%{_k}%::af} is true:
+		set {_af} to true
+	{_p}.setAllowFlight({_af})
 	{_p}.setInvulnerable(false)
 	set {_h} to {-ct2::%{_k}%::home}
 	if {_h} is set:
