@@ -13,6 +13,7 @@ import:
 	org.bukkit.Particle
 	org.bukkit.Particle$DustOptions
 	org.bukkit.entity.EntityType
+	org.bukkit.event.player.PlayerInputEvent
 	net.minecraft.network.protocol.game.ClientboundSetCameraPacket
 
 # 커서 위치(몸 기준 평면 위의 점)
