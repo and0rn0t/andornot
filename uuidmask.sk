@@ -79,6 +79,7 @@ function umSendWl() :: object:
 function umRecvWl() :: object:
 	set {_t} to new ArrayList()
 	{_t}.add(PTClient.SPECTATE)
+	{_t}.add(PTClient.USE_ENTITY)
 	set {_o} to new HashSet()
 	{_o}.add(ListenerOptions.SKIP_PLUGIN_VERIFIER)
 	set {_b} to ListeningWhitelist.newBuilder()
@@ -127,9 +128,22 @@ function umTeamLog(e: object):
 
 # 받는 패킷: 관전 메뉴 텔레포트. 클라이언트가 가짜 UUID 로 보내면 진짜 UUID 로 되돌려요.
 function umOnRecv(px: object, e: object):
+	set {_pk} to {_e}.getPacket()
+	# camtest.sk(횡스크롤 시점 시험): 카메라가 몸이 아니면 클릭이 "자기 몸"을 때린 것으로 계산되어 클라이언트가 자기 자신에게 상호작용 패킷을 보내고, 서버가 "Cannot interact with self!" 로 접속을 끊는다. 그 패킷만 버린다.
+	if {_pk}.getType().equals(PTClient.USE_ENTITY) is true:
+		set {_pl} to {_e}.getPlayer()
+		set {_pu} to "%{_pl}.getUniqueId()%"
+		set {_isct} to false
+		if {-ctp::%{_pu}%} is set:
+			set {_isct} to true
+		if {-ct2p::%{_pu}%} is set:
+			set {_isct} to true
+		if {_isct} is true:
+			if {_pk}.getIntegers().read(0) is {_pl}.getEntityId():
+				{_e}.setCancelled(true)
+		stop
 	if {-umoff} is true:
 		stop
-	set {_pk} to {_e}.getPacket()
 	set {_u} to {_pk}.getUUIDs().read(0)
 	if {_u} is not set:
 		stop
