@@ -139,8 +139,12 @@ function umOnRecv(px: object, e: object):
 		if {-ct2p::%{_pu}%} is set:
 			set {_isct} to true
 		if {_isct} is true:
-			if {_pk}.getIntegers().read(0) is {_pl}.getEntityId():
+			set {_tid} to {_pk}.getIntegers().read(0)
+			set {_sid} to {_pl}.getEntityId()
+			log "[umlog] 시험 중 USE_ENTITY 대상=%{_tid}% 본인=%{_sid}%"
+			if "%{_tid}%" is "%{_sid}%":
 				{_e}.setCancelled(true)
+				log "[umlog] 본인 대상 패킷을 버렸습니다."
 		stop
 	if {-umoff} is true:
 		stop
