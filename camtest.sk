@@ -77,6 +77,13 @@ function ctOn(p: player):
 		stop
 	set {_pk} to new ClientboundSetCameraPacket({_ce}.getHandle())
 	{_p}.getHandle().connection.send({_pk})
+	# 진단: 카메라 엔티티가 이 사람에게 전송(추적)되고 있는지, 게임모드가 무엇인지 알린다. 10틱 뒤에 한 번 더 건다.
+	send "&7[camtest] 카메라 패킷 전송. 추적됨=%{_ce}.getTrackedBy().contains({_p})% 게임모드=%gamemode of {_p}%" to {_p}
+	wait 10 ticks
+	if {-ct::%{_k}%::cam} is not {_ce}:
+		stop
+	{_p}.getHandle().connection.send({_pk})
+	send "&7[camtest] 카메라 패킷 재전송. 추적됨=%{_ce}.getTrackedBy().contains({_p})%" to {_p}
 
 command /camtest [<text>]:
 	permission: op
