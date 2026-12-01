@@ -168,3 +168,166 @@ on left click:
 
 on quit:
 	ctOff(player)
+	ct2Off(player)
+
+# ===== 시험 2: /camtest2 =====
+# 1단계 결과(2026-12-01): 관전 없이 카메라 패킷으로 시점 이동 O, 입력 이벤트 O, 그러나 시점이 몸이 아닐 때는 마우스 yaw/pitch 가 서버에 오지 않음(액션바 값 불변).
+# 그래서 2단계: 플레이어 본인이 카메라 자리에 서고(비행으로 고정, 위치는 서버가 못 움직이게 되돌림), 시점 각도는 매번 정면(yaw 180, pitch 5)으로 되돌린다.
+#   되돌리기 직전의 각도 차이(= 마우스가 움직인 양)를 읽어 커서 각도(ax, ay)에 더한다. 커서 = 카메라에서 그 각도로 쏜 선이 캐릭터 평면(z = 시작 Z)과 만나는 점.
+#   캐릭터는 마네킹(시작 자리): A/D 로 좌우, 점프키로 점프(속도를 줘서 움직임). 마네킹이 안 움직이면 속도 방식이 안 먹는 것이다.
+# 확인할 것(전부 미검증): (1) 되돌릴 때 화면이 얼마나 떨리는지 (2) 커서가 마우스를 따라 움직이는지 (3) 마네킹이 A/D/점프로 움직이는지 (4) 좌클릭 좌표
+# 변수: {-ct2p::uuid}, {-ct2::uuid::home|m|cx|cy|cz|ax|ay|in|cnt|af|ah}
+
+function ct2Off(p: player):
+	set {_k} to "%uuid of {_p}%"
+	if {-ct2p::%{_k}%} is not set:
+		stop
+	delete {-ct2p::%{_k}%}
+	set {_m} to {-ct2::%{_k}%::m}
+	if {_m} is set:
+		{_m}.remove()
+	{_p}.setFlying(false)
+	{_p}.setAllowFlight({-ct2::%{_k}%::af} is true)
+	{_p}.setInvulnerable(false)
+	set {_h} to {-ct2::%{_k}%::home}
+	if {_h} is set:
+		{_p}.teleport({_h})
+	delete {-ct2::%{_k}%::*}
+
+function ct2On(p: player):
+	set {_k} to "%uuid of {_p}%"
+	if {-ct2p::%{_k}%} is set:
+		ct2Off({_p})
+	if {-ctp::%{_k}%} is set:
+		ctOff({_p})
+	set {_h} to {_p}.getLocation()
+	set {_w} to {_h}.getWorld()
+	set {-ct2::%{_k}%::home} to {_h}
+	set {-ct2::%{_k}%::af} to {_p}.getAllowFlight()
+	set {_m} to {_w}.spawnEntity({_h}, EntityType.MANNEQUIN)
+	{_m}.setInvulnerable(true)
+	{_m}.setSilent(true)
+	set {-ct2::%{_k}%::m} to {_m}
+	set {-ct2::%{_k}%::cx} to {_h}.getX()
+	set {-ct2::%{_k}%::cy} to {_h}.getY() + 2
+	set {-ct2::%{_k}%::cz} to {_h}.getZ() + 14
+	set {-ct2::%{_k}%::ax} to 0
+	set {-ct2::%{_k}%::ay} to 0
+	set {-ct2::%{_k}%::cnt} to 0
+	set {_cl} to new Location({_w}, {_h}.getX(), {_h}.getY() + 2, {_h}.getZ() + 14, 180, 5)
+	{_p}.setAllowFlight(true)
+	{_p}.setFlying(true)
+	{_p}.setInvulnerable(true)
+	{_p}.teleport({_cl})
+	set {-ct2p::%{_k}%} to {_p}
+
+command /camtest2 [<text>]:
+	permission: op
+	trigger:
+		if arg-1 is "off":
+			ct2Off(player)
+			send "&7[camtest2] 끝냈습니다(원래 자리로 돌아갑니다)."
+			stop
+		ct2On(player)
+		send "&a[camtest2] 시작: 내가 카메라 자리에 서고 마네킹이 캐릭터입니다. A/D 이동, 스페이스 점프, 마우스=커서, 좌클릭=커서 좌표. 끝내려면 /camtest2 off"
+
+# 마우스 움직임 읽기 + 시점/위치 되돌리기
+on PlayerMoveEvent:
+	set {_p} to event.getPlayer()
+	set {_k} to "%uuid of {_p}%"
+	if {-ct2p::%{_k}%} is not set:
+		stop
+	set {_f} to event.getFrom()
+	set {_to} to event.getTo()
+	set {_dy} to {_to}.getYaw() - 180
+	while {_dy} > 180:
+		subtract 360 from {_dy}
+	while {_dy} < -180:
+		add 360 to {_dy}
+	set {_dp} to {_to}.getPitch() - 5
+	add {_dy} to {-ct2::%{_k}%::ax}
+	add {_dp} to {-ct2::%{_k}%::ay}
+	if {-ct2::%{_k}%::ax} > 40:
+		set {-ct2::%{_k}%::ax} to 40
+	if {-ct2::%{_k}%::ax} < -40:
+		set {-ct2::%{_k}%::ax} to -40
+	if {-ct2::%{_k}%::ay} > 40:
+		set {-ct2::%{_k}%::ay} to 40
+	if {-ct2::%{_k}%::ay} < -40:
+		set {-ct2::%{_k}%::ay} to -40
+	add 1 to {-ct2::%{_k}%::cnt}
+	{_to}.setX({_f}.getX())
+	{_to}.setY({_f}.getY())
+	{_to}.setZ({_f}.getZ())
+	{_to}.setYaw(180)
+	{_to}.setPitch(5)
+	event.setTo({_to})
+
+on PlayerInputEvent:
+	set {_p} to event.getPlayer()
+	set {_k} to "%uuid of {_p}%"
+	if {-ct2p::%{_k}%} is not set:
+		stop
+	set {_in} to event.getInput()
+	set {_s} to ""
+	if {_in}.isLeft() is true:
+		set {_s} to "%{_s}%A"
+	if {_in}.isRight() is true:
+		set {_s} to "%{_s}%D"
+	if {_in}.isJump() is true:
+		set {_s} to "%{_s}%J"
+	set {-ct2::%{_k}%::in} to {_s}
+
+function ct2Cursor(p: player) :: object:
+	set {_k} to "%uuid of {_p}%"
+	set {_x} to {-ct2::%{_k}%::cx} + 14 * tan({-ct2::%{_k}%::ax})
+	set {_y} to {-ct2::%{_k}%::cy} - 14 * tan({-ct2::%{_k}%::ay})
+	set {_z} to {-ct2::%{_k}%::cz} - 14
+	return new Location({_p}.getWorld(), {_x}, {_y}, {_z}, 0, 0)
+
+every tick:
+	loop {-ct2p::*}:
+		set {_p} to loop-value
+		set {_k} to loop-index
+		if {_p} is online:
+			set {_m} to {-ct2::%{_k}%::m}
+			set {_in} to {-ct2::%{_k}%::in} ? ""
+			set {_v} to {_m}.getVelocity()
+			set {_vx} to 0
+			if "%{_in}%" contains "D":
+				add 0.25 to {_vx}
+			if "%{_in}%" contains "A":
+				subtract 0.25 from {_vx}
+			{_v}.setX({_vx})
+			{_v}.setZ(0)
+			if "%{_in}%" contains "J":
+				if {_m}.isOnGround() is true:
+					{_v}.setY(0.5)
+			{_m}.setVelocity({_v})
+			set {_c} to ct2Cursor({_p})
+			set {_do} to new DustOptions(Color.RED, 2)
+			{_p}.spawnParticle(Particle.DUST, {_c}, 1, 0, 0, 0, 0, {_do})
+			{_p}.spawnParticle(Particle.DUST, {_c}.clone().add(0.6, 0, 0), 1, 0, 0, 0, 0, {_do})
+			{_p}.spawnParticle(Particle.DUST, {_c}.clone().add(-0.6, 0, 0), 1, 0, 0, 0, 0, {_do})
+			{_p}.spawnParticle(Particle.DUST, {_c}.clone().add(0, 0.6, 0), 1, 0, 0, 0, 0, {_do})
+			{_p}.spawnParticle(Particle.DUST, {_c}.clone().add(0, -0.6, 0), 1, 0, 0, 0, 0, {_do})
+		else:
+			delete {-ct2p::%{_k}%}
+
+every 5 ticks:
+	loop {-ct2p::*}:
+		set {_p} to loop-value
+		set {_k} to loop-index
+		if {_p} is online:
+			set {_c} to ct2Cursor({_p})
+			set {_m} to {-ct2::%{_k}%::m}
+			set {_in} to {-ct2::%{_k}%::in} ? ""
+			send action bar "&7입력 &f%{_in}% &7마우스 이벤트 &f%{-ct2::%{_k}%::cnt}% &7각도 &f%round({-ct2::%{_k}%::ax})%, %round({-ct2::%{_k}%::ay})% &7커서 &f%round({_c}.getX())%, %round({_c}.getY())% &7마네킹 &f%round({_m}.getLocation().getX())%, %round({_m}.getLocation().getY())%" to {_p}
+
+on left click:
+	set {_k} to "%uuid of player%"
+	if {-ct2p::%{_k}%} is not set:
+		stop
+	set {_c} to ct2Cursor(player)
+	send "&e[camtest2] 클릭 커서 x=%round({_c}.getX())% y=%round({_c}.getY())%" to player
+	player.spawnParticle(Particle.FIREWORK, {_c}, 12, 0.2, 0.2, 0.2, 0.05)
