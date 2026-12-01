@@ -15,6 +15,7 @@ import:
 	org.bukkit.entity.EntityType
 	org.bukkit.event.player.PlayerInputEvent
 	org.bukkit.event.player.PlayerMoveEvent
+	org.bukkit.event.entity.EntityDismountEvent
 	net.minecraft.network.protocol.game.ClientboundSetCameraPacket
 
 # 커서 위치(몸 기준 평면 위의 점)
@@ -187,6 +188,12 @@ function ct2Off(p: player):
 	set {_m} to {-ct2::%{_k}%::m}
 	if {_m} is set:
 		{_m}.remove()
+	set {_sd} to {-ct2::%{_k}%::seat}
+	if {_sd} is set:
+		{_p}.leaveVehicle()
+		set {_pk} to new ClientboundSetCameraPacket({_p}.getHandle())
+		{_p}.getHandle().connection.send({_pk})
+		{_sd}.remove()
 	{_p}.setFlying(false)
 	set {_af} to false
 	if {-ct2::%{_k}%::af} is true:
@@ -198,7 +205,7 @@ function ct2Off(p: player):
 		{_p}.teleport({_h})
 	delete {-ct2::%{_k}%::*}
 
-function ct2On(p: player):
+function ct2On(p: player, ride: boolean):
 	set {_k} to "%uuid of {_p}%"
 	if {-ct2p::%{_k}%} is set:
 		ct2Off({_p})
@@ -224,6 +231,30 @@ function ct2On(p: player):
 	{_p}.setInvulnerable(true)
 	{_p}.teleport({_cl})
 	set {-ct2p::%{_k}%} to {_p}
+	if {_ride} is true:
+		# 3단계: 카메라 = 보이지 않는 탈것(시점 고정, 떨림 없음), 본인은 그 탈것에 탄 승객(승객은 회전 패킷이 서버에 간다고 가정). 각도는 서버가 매 틱 읽는다.
+		set {-ct2::%{_k}%::mode} to "ride"
+		set {_sd} to {_w}.spawnEntity({_cl}, EntityType.TEXT_DISPLAY)
+		{_sd}.setVisibleByDefault(false)
+		{_sd}.setGravity(false)
+		{_sd}.setInvulnerable(true)
+		{_sd}.setSilent(true)
+		{_sd}.setPersistent(false)
+		set {_pg} to Bukkit.getPluginManager().getPlugin("Skript")
+		{_p}.showEntity({_pg}, {_sd})
+		set {-ct2::%{_k}%::seat} to {_sd}
+		wait 3 ticks
+		if {-ct2::%{_k}%::seat} is not {_sd}:
+			stop
+		{_sd}.addPassenger({_p})
+		set {-ct2::%{_k}%::ly} to {_p}.getLocation().getYaw()
+		set {-ct2::%{_k}%::lp} to {_p}.getLocation().getPitch()
+		wait 3 ticks
+		if {-ct2::%{_k}%::seat} is not {_sd}:
+			stop
+		set {_pk} to new ClientboundSetCameraPacket({_sd}.getHandle())
+		{_p}.getHandle().connection.send({_pk})
+		send "&7[camtest3] 탑승=%{_p}.isInsideVehicle()% 추적됨=%{_sd}.getTrackedBy().contains({_p})%" to {_p}
 
 command /camtest2 [<text>]:
 	permission: op
@@ -232,14 +263,35 @@ command /camtest2 [<text>]:
 			ct2Off(player)
 			send "&7[camtest2] 끝냈습니다(원래 자리로 돌아갑니다)."
 			stop
-		ct2On(player)
+		ct2On(player, false)
 		send "&a[camtest2] 시작: 내가 카메라 자리에 서고 마네킹이 캐릭터입니다. A/D 이동, 스페이스 점프, 마우스=커서, 좌클릭=커서 좌표. 끝내려면 /camtest2 off"
+
+command /camtest3 [<text>]:
+	permission: op
+	trigger:
+		if arg-1 is "off":
+			ct2Off(player)
+			send "&7[camtest3] 끝냈습니다."
+			stop
+		ct2On(player, true)
+		send "&a[camtest3] 시작: 카메라는 고정(떨림 없음), 본인은 보이지 않는 탈것에 탑니다. 마우스를 움직이면 커서가 움직이는지 보세요. 끝내려면 /camtest3 off"
+
+# 탈것에 탄 상태에서 웅크리기로 못 내리게(3단계)
+on EntityDismountEvent:
+	set {_e} to event.getEntity()
+	if {_e} is a player:
+		set {_k} to "%uuid of {_e}%"
+		if {-ct2p::%{_k}%} is set:
+			if {-ct2::%{_k}%::mode} is "ride":
+				event.setCancelled(true)
 
 # 마우스 움직임 읽기 + 시점/위치 되돌리기
 on PlayerMoveEvent:
 	set {_p} to event.getPlayer()
 	set {_k} to "%uuid of {_p}%"
 	if {-ct2p::%{_k}%} is not set:
+		stop
+	if {-ct2::%{_k}%::mode} is "ride":
 		stop
 	set {_f} to event.getFrom()
 	set {_to} to event.getTo()
@@ -295,6 +347,29 @@ every tick:
 		set {_k} to loop-index
 		if {_p} is online:
 			set {_m} to {-ct2::%{_k}%::m}
+			if {-ct2::%{_k}%::mode} is "ride":
+				if {-ct2::%{_k}%::ly} is set:
+					set {_pl} to {_p}.getLocation()
+					set {_dy} to {_pl}.getYaw() - {-ct2::%{_k}%::ly}
+					while {_dy} > 180:
+						subtract 360 from {_dy}
+					while {_dy} < -180:
+						add 360 to {_dy}
+					set {_dp} to {_pl}.getPitch() - {-ct2::%{_k}%::lp}
+					if abs({_dy}) + abs({_dp}) > 0.001:
+						add 1 to {-ct2::%{_k}%::cnt}
+					set {-ct2::%{_k}%::ly} to {_pl}.getYaw()
+					set {-ct2::%{_k}%::lp} to {_pl}.getPitch()
+					add {_dy} to {-ct2::%{_k}%::ax}
+					add {_dp} to {-ct2::%{_k}%::ay}
+					if {-ct2::%{_k}%::ax} > 40:
+						set {-ct2::%{_k}%::ax} to 40
+					if {-ct2::%{_k}%::ax} < -40:
+						set {-ct2::%{_k}%::ax} to -40
+					if {-ct2::%{_k}%::ay} > 40:
+						set {-ct2::%{_k}%::ay} to 40
+					if {-ct2::%{_k}%::ay} < -40:
+						set {-ct2::%{_k}%::ay} to -40
 			set {_in} to {-ct2::%{_k}%::in} ? ""
 			set {_v} to {_m}.getVelocity()
 			set {_vx} to 0
