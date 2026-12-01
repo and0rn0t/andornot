@@ -1,0 +1,162 @@
+# [camtest.sk] 횡스크롤(대난투식) 시점 시험: /camtest (op). 게임과 무관한 실험 파일이라 지워도 다른 곳에 영향 없음.
+# 시험 내용(전부 미검증):
+#   1) 관전 모드 없이 ClientboundSetCameraPacket 으로 시점을 옆(Z+14)의 투명 디스플레이로 옮기고, 본인 몸이 그대로 조작되는지
+#   2) 시점이 옮겨진 상태에서도 PlayerInputEvent(WASD/점프/웅크리기/달리기)가 오는지 -> 액션바에 표시
+#   3) 마우스로 돌린 yaw/pitch 가 서버에 오는지 -> 그 값을 커서(화면상 십자 파티클, 본인에게만)로 바꾸고 좌클릭하면 커서 좌표를 채팅으로 알림
+#   커서 계산: 정면(yaw 180)을 기준으로 좌우 각도 -> 가로, 위아래 각도 -> 세로(둘 다 +-75도로 제한), 몸에서 8칸 떨어진 평면(z = 시작 Z)에 찍는다.
+#   Z 고정: 몸이 시작 Z 에서 0.3칸 넘게 벗어나면 되돌린다(WASD 는 yaw 기준이라 앞뒤 키가 Z 로 가려는 문제는 아직 해결 안 함 - 시험 결과를 보고 정한다).
+# 쓰는 변수: {-ctp::uuid}(시험 중인 사람), {-ct::uuid::z0|cam|in|cnt}. 개활지(시작 위치 위/옆 14칸이 비어 있는 곳)에서 시험할 것. 모험 모드 권장.
+import:
+	org.bukkit.Bukkit
+	org.bukkit.Location
+	org.bukkit.Color
+	org.bukkit.Particle
+	org.bukkit.Particle$DustOptions
+	org.bukkit.entity.EntityType
+	net.minecraft.network.protocol.game.ClientboundSetCameraPacket
+
+# 커서 위치(몸 기준 평면 위의 점)
+function ctCursor(p: player) :: object:
+	set {_k} to "%uuid of {_p}%"
+	set {_l} to {_p}.getLocation()
+	set {_t} to {_l}.getYaw() - 180
+	while {_t} > 180:
+		subtract 360 from {_t}
+	while {_t} < -180:
+		add 360 to {_t}
+	if {_t} > 75:
+		set {_t} to 75
+	if {_t} < -75:
+		set {_t} to -75
+	set {_pt} to {_l}.getPitch()
+	if {_pt} > 75:
+		set {_pt} to 75
+	if {_pt} < -75:
+		set {_pt} to -75
+	set {_cx} to {_l}.getX() + 8 * sin({_t})
+	set {_cy} to {_l}.getY() + 1.6 - 8 * sin({_pt})
+	return new Location({_l}.getWorld(), {_cx}, {_cy}, {-ct::%{_k}%::z0}, 0, 0)
+
+function ctOff(p: player):
+	set {_k} to "%uuid of {_p}%"
+	if {-ctp::%{_k}%} is not set:
+		stop
+	set {_pk} to new ClientboundSetCameraPacket({_p}.getHandle())
+	{_p}.getHandle().connection.send({_pk})
+	set {_ce} to {-ct::%{_k}%::cam}
+	if {_ce} is set:
+		{_ce}.remove()
+	delete {-ct::%{_k}%::*}
+	delete {-ctp::%{_k}%}
+
+function ctOn(p: player):
+	set {_k} to "%uuid of {_p}%"
+	if {-ctp::%{_k}%} is set:
+		ctOff({_p})
+	set {_l} to {_p}.getLocation()
+	set {_w} to {_l}.getWorld()
+	set {-ct::%{_k}%::z0} to {_l}.getZ()
+	set {_cl} to new Location({_w}, {_l}.getX(), {_l}.getY() + 2, {_l}.getZ() + 14, 180, 5)
+	set {_ce} to {_w}.spawnEntity({_cl}, EntityType.TEXT_DISPLAY)
+	{_ce}.setVisibleByDefault(false)
+	{_ce}.setGravity(false)
+	{_ce}.setInvulnerable(true)
+	{_ce}.setSilent(true)
+	{_ce}.setPersistent(false)
+	{_ce}.setTeleportDuration(2)
+	set {_pg} to Bukkit.getPluginManager().getPlugin("Skript")
+	{_p}.showEntity({_pg}, {_ce})
+	set {-ct::%{_k}%::cam} to {_ce}
+	set {-ctp::%{_k}%} to {_p}
+	set {-ct::%{_k}%::cnt} to 0
+	{_p}.setRotation(180, 0)
+	# 엔티티가 시청자에게 전송될 시간을 준 뒤 카메라를 건다
+	wait 5 ticks
+	if {-ct::%{_k}%::cam} is not {_ce}:
+		stop
+	set {_pk} to new ClientboundSetCameraPacket({_ce}.getHandle())
+	{_p}.getHandle().connection.send({_pk})
+
+command /camtest [<text>]:
+	permission: op
+	trigger:
+		if arg-1 is "off":
+			ctOff(player)
+			send "&7[camtest] 시점을 되돌렸습니다."
+			stop
+		ctOn(player)
+		send "&a[camtest] 시점을 옆으로 옮깁니다. 끝내려면 /camtest off. 액션바: 입력 키 / 입력 이벤트 수 / yaw pitch / 커서 좌표. 좌클릭하면 커서 좌표를 채팅으로 알립니다."
+
+# 입력 이벤트 시험(시점이 옮겨진 상태에서도 오는가)
+on PlayerInputEvent:
+	set {_p} to event.getPlayer()
+	set {_k} to "%uuid of {_p}%"
+	if {-ctp::%{_k}%} is not set:
+		stop
+	set {_in} to event.getInput()
+	set {_s} to ""
+	if {_in}.isForward() is true:
+		set {_s} to "%{_s}%W"
+	if {_in}.isLeft() is true:
+		set {_s} to "%{_s}%A"
+	if {_in}.isBackward() is true:
+		set {_s} to "%{_s}%S"
+	if {_in}.isRight() is true:
+		set {_s} to "%{_s}%D"
+	if {_in}.isJump() is true:
+		set {_s} to "%{_s}%J"
+	if {_in}.isSneak() is true:
+		set {_s} to "%{_s}%C"
+	if {_in}.isSprint() is true:
+		set {_s} to "%{_s}%R"
+	set {-ct::%{_k}%::in} to {_s}
+	add 1 to {-ct::%{_k}%::cnt}
+
+every tick:
+	loop {-ctp::*}:
+		set {_p} to loop-value
+		set {_k} to loop-index
+		if {_p} is online:
+			set {_ce} to {-ct::%{_k}%::cam}
+			set {_l} to {_p}.getLocation()
+			set {_z0} to {-ct::%{_k}%::z0}
+			# 평면(Z) 고정
+			if abs({_l}.getZ() - {_z0}) > 0.3:
+				{_l}.setZ({_z0})
+				{_p}.teleport({_l})
+			# 카메라는 몸을 따라간다(옆 14칸, 위 2칸, 항상 북쪽을 봄)
+			if {_ce} is set:
+				set {_cl} to new Location({_l}.getWorld(), {_l}.getX(), {_l}.getY() + 2, {_z0} + 14, 180, 5)
+				{_ce}.teleport({_cl})
+			# 커서(본인에게만 보이는 십자 파티클)
+			set {_c} to ctCursor({_p})
+			set {_do} to new DustOptions(Color.RED, 2)
+			{_p}.spawnParticle(Particle.DUST, {_c}, 1, 0, 0, 0, 0, {_do})
+			{_p}.spawnParticle(Particle.DUST, {_c}.clone().add(0.6, 0, 0), 1, 0, 0, 0, 0, {_do})
+			{_p}.spawnParticle(Particle.DUST, {_c}.clone().add(-0.6, 0, 0), 1, 0, 0, 0, 0, {_do})
+			{_p}.spawnParticle(Particle.DUST, {_c}.clone().add(0, 0.6, 0), 1, 0, 0, 0, 0, {_do})
+			{_p}.spawnParticle(Particle.DUST, {_c}.clone().add(0, -0.6, 0), 1, 0, 0, 0, 0, {_do})
+		else:
+			delete {-ctp::%{_k}%}
+
+every 5 ticks:
+	loop {-ctp::*}:
+		set {_p} to loop-value
+		set {_k} to loop-index
+		if {_p} is online:
+			set {_l} to {_p}.getLocation()
+			set {_c} to ctCursor({_p})
+			set {_in} to {-ct::%{_k}%::in} ? ""
+			send action bar "&7입력 &f%{_in}% &7(%{-ct::%{_k}%::cnt}% 회) &7yaw &f%round({_l}.getYaw())% &7pitch &f%round({_l}.getPitch())% &7커서 &f%round({_c}.getX())%, %round({_c}.getY())%" to {_p}
+
+# 좌클릭 = 커서 위치로 나가는 동작의 시험(커서 좌표를 알리고 그 자리에 불꽃을 터뜨린다)
+on left click:
+	set {_k} to "%uuid of player%"
+	if {-ctp::%{_k}%} is not set:
+		stop
+	set {_c} to ctCursor(player)
+	send "&e[camtest] 클릭 커서 x=%round({_c}.getX())% y=%round({_c}.getY())%" to player
+	player.spawnParticle(Particle.FIREWORK, {_c}, 12, 0.2, 0.2, 0.2, 0.05)
+
+on quit:
+	ctOff(player)
